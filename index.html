@@ -41,7 +41,7 @@
         body {
             background-color: var(--bg-color);
             color: #f8fafc;
-            overscroll-behavior: none;
+            overscroll-behavior: none; /* 드래그 시 브라우저 바운스 방지 */
         }
         /* 글래스모피즘 유틸리티 */
         .glass-panel {
@@ -84,7 +84,7 @@
         };
 
         const QUIZ_POOL = [
-            { id: 1, text: "빛이 한 물질에서 다른 물질로 진행할 때 경계면에서 꺾이는 현상을 굴절이라고 한다.", answer: "O", exp: "물질에 따라 빛의 속력이 달라지기 정문에 꺾이게 됩니다." },
+            { id: 1, text: "빛이 한 물질에서 다른 물질로 진행할 때 경계면에서 꺾이는 현상을 굴절이라고 한다.", answer: "O", exp: "물질에 따라 빛의 속력이 달라지기 때문에 꺾이게 됩니다." },
             { id: 2, text: "빛이 공기에서 물로 들어갈 때, 입사각보다 굴절각이 더 크다.", answer: "X", exp: "공기(밀도 낮음)에서 물(밀도 높음)로 갈 때 빛은 법선 쪽으로 꺾여 굴절각이 더 작아집니다." },
             { id: 3, text: "빛이 경계면에 수직(입사각 0도)으로 입사하면 굴절되지 않고 직진한다.", answer: "O", exp: "입사각이 0도이면 꺾이지 않고 그대로 통과합니다." },
             { id: 4, text: "입사각이 커지면 굴절각도 항상 같이 커진다.", answer: "O", exp: "입사각이 증가하면 굴절각도 함께 증가합니다." },
@@ -135,6 +135,10 @@
             const [showGuide, setShowGuide] = React.useState(false);
             const [isLoading, setIsLoading] = React.useState(false);
 
+            // --- 캔버스 드래그 인터랙션 상태 ---
+            const svgRef = React.useRef(null);
+            const [isDragging, setIsDragging] = React.useState(false);
+
             // --- 물리 엔진 연산 ---
             const n1 = MEDIUMS[m1Key].n;
             const n2 = MEDIUMS[m2Key].n;
@@ -172,6 +176,63 @@
                 }
             }, [score, hasEarnedBadge]);
 
+            // --- 캔버스 드래그 (Pointer Events) ---
+            const updateAngleFromEvent = React.useCallback((e) => {
+                // 게임 모드에서 발사 후에는 조작 불가
+                if (simMode === 'game' && gameState !== 'aiming') return;
+
+                const svg = svgRef.current;
+                if (!svg) return;
+
+                let pt = svg.createSVGPoint();
+                pt.x = e.clientX;
+                pt.y = e.clientY;
+
+                let cursorPoint;
+                try {
+                    cursorPoint = pt.matrixTransform(svg.getScreenCTM().inverse());
+                } catch(err) {
+                    return;
+                }
+
+                // 중심점 (250, 250)
+                let dx = 250 - cursorPoint.x;
+                let dy = 250 - cursorPoint.y;
+
+                // y축 깊이 제한 (수평선 이하로 내려가지 않도록)
+                if (dy < 10) dy = 10;
+                // 오른쪽 영역 터치 시 0도(수직)로 고정
+                if (dx < 0) dx = 0;
+
+                let newAngle = Math.atan2(dx, dy) * (180 / Math.PI);
+                newAngle = Math.max(0, Math.min(89.9, newAngle));
+                newAngle = Math.round(newAngle * 10) / 10; // 소수점 첫째자리
+
+                if (simMode === 'basic') {
+                    setAngle1(newAngle);
+                } else {
+                    newAngle = Math.min(80, newAngle); // 게임 모드는 최대 80도 제한
+                    setGameAngle(newAngle);
+                }
+            }, [simMode, gameState]);
+
+            const handlePointerDown = (e) => {
+                if (simMode === 'game' && gameState !== 'aiming') return;
+                setIsDragging(true);
+                e.currentTarget.setPointerCapture(e.pointerId);
+                updateAngleFromEvent(e);
+            };
+
+            const handlePointerMove = (e) => {
+                if (!isDragging) return;
+                updateAngleFromEvent(e);
+            };
+
+            const handlePointerUp = (e) => {
+                setIsDragging(false);
+                e.currentTarget.releasePointerCapture(e.pointerId);
+            };
+
             // --- 물고기 게임 로직 ---
             const spawnFish = () => {
                 const targetTheta2 = (25 + Math.random() * 20) * (Math.PI / 180); // 25~45도 (굴절 차이 극대화)
@@ -197,21 +258,20 @@
                 const dist = Math.abs(dx * Math.cos(gameRad2) - dy * Math.sin(gameRad2));
                 const isForward = dx * Math.sin(gameRad2) + dy * Math.cos(gameRad2) > 0;
                 
-                if (isForward && dist < 10) { // 과녁 중심점 기준 반경 10 이내 (우기기 방지용 정밀 타겟)
+                if (isForward && dist < 10) { // 과녁 중심점 기준 반경 10 이내
                     setGameState('hit');
                     const earnedPoints = 100 + (combo * 20); // 콤보 보너스
                     setScore(prev => prev + earnedPoints);
                     setCombo(prev => prev + 1);
                     setGameHint(`🎉 명중! (+${earnedPoints}점) ${combo > 0 ? `| 🔥 ${combo+1}연속 콤보!` : ''}`);
                     
-                    // 명중 팝업 대신 자동 재시작으로 게임 흐름 유지
                     setTimeout(() => {
                         spawnFish();
                     }, 2000);
                 } else {
                     setGameState('fired');
                     setCombo(0); // 콤보 초기화
-                    setScore(prev => Math.max(0, prev - 10)); // 감점 (0점 밑으로는 안내려감)
+                    setScore(prev => Math.max(0, prev - 10)); // 감점
                     
                     const targetTheta2 = Math.atan2(dx, dy); // 실제 물고기가 있는 각도
                     let hintMsg = "앗, 빗나갔어요! (-10점)";
@@ -316,11 +376,14 @@
             // SVG 도해용 변수 계산
             const cx = 250; // 중심 x
             const cy = 250; // 중심 y
-            const rayLen = 300; // 광선 길이
+            
+            // [업데이트] 발사장치 위치 거리(캔버스 내부)와 실제 빛의 길이 분리
+            const emitterDist = 200; // 발사장치가 중심에서 떨어져 있는 거리 (캔버스 500x500 내부에 위치)
+            const rayLen = 600;      // 뻗어나가는 레이저 광선의 길이 (화면 끝까지)
             
             // --- 기본 모드 계산 ---
-            const startX = cx - rayLen * Math.sin(rad1);
-            const startY = cy - rayLen * Math.cos(rad1);
+            const startX = cx - emitterDist * Math.sin(rad1);
+            const startY = cy - emitterDist * Math.cos(rad1);
 
             let endX, endY, rayColor;
             if (isTIR) {
@@ -340,8 +403,8 @@
             const gameSinTheta2 = (1.00 / 1.33) * Math.sin(gameRad1);
             const gameRad2 = Math.asin(gameSinTheta2);
             
-            const gStartX = cx - rayLen * Math.sin(gameRad1);
-            const gStartY = cy - rayLen * Math.cos(gameRad1);
+            const gStartX = cx - emitterDist * Math.sin(gameRad1);
+            const gStartY = cy - emitterDist * Math.cos(gameRad1);
             
             // 발사 시 굴절선
             const gEndX_refr = cx + rayLen * Math.sin(gameRad2);
@@ -430,15 +493,18 @@
                                                         실험 조건 설정
                                                     </h3>
                                                     
-                                                    {/* 최우선 조작: 입사각 슬라이더 (모바일 가시성 확보) */}
+                                                    {/* 최우선 조작: 입사각 슬라이더 */}
                                                     <div className="bg-slate-800/80 p-4 rounded-xl border border-slate-600 mb-4">
                                                         <div className="flex justify-between mb-2">
-                                                            <label className="text-sm font-bold text-white">입사각 조절</label>
+                                                            <label className="text-sm font-bold text-white flex items-center gap-2">
+                                                                입사각 조절
+                                                                <span className="text-xs font-normal text-cyan-300 animate-pulse">💡 캔버스를 직접 드래그 해보세요!</span>
+                                                            </label>
                                                             <span className="text-cyan-400 font-mono font-bold">{angle1}°</span>
                                                         </div>
                                                         <input 
                                                             type="range" 
-                                                            min="0" max="89" value={angle1} 
+                                                            min="0" max="89" step="0.1" value={angle1} 
                                                             onChange={(e) => setAngle1(Number(e.target.value))}
                                                             className="w-full h-4 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-cyan-500"
                                                         />
@@ -499,10 +565,13 @@
                                                         미션: 물고기 잡기
                                                     </h3>
                                                     
-                                                    {/* 슬라이더 패널을 최상단으로 이동 (모바일 가시성) */}
+                                                    {/* 슬라이더 패널을 최상단으로 이동 */}
                                                     <div className="bg-slate-800/80 px-4 py-5 rounded-xl border border-slate-600 mb-3">
                                                         <div className="flex justify-between mb-3">
-                                                            <label className="text-sm font-bold text-white">레이저 조준각</label>
+                                                            <label className="text-sm font-bold text-white flex flex-col sm:flex-row gap-1">
+                                                                레이저 조준각
+                                                                <span className="text-xs font-normal text-red-300 animate-pulse">💡 캔버스를 직접 드래그 해보세요!</span>
+                                                            </label>
                                                             <span className="text-red-400 font-mono font-bold">{gameAngle.toFixed(1)}°</span>
                                                         </div>
                                                         <input 
@@ -528,7 +597,6 @@
                                                     
                                                     {/* 점수판 */}
                                                     <div className="flex flex-col bg-slate-900 border border-slate-700 p-3 rounded-xl mb-3 shadow-inner relative overflow-hidden">
-                                                        {/* 1000점 달성 시 반짝이는 효과 */}
                                                         {hasEarnedBadge && <div className="absolute inset-0 bg-gradient-to-r from-transparent via-yellow-500/20 to-transparent animate-[pulse_2s_infinite]"></div>}
                                                         
                                                         <div className="flex justify-between items-end mb-1 z-10">
@@ -540,7 +608,6 @@
                                                             </div>
                                                         </div>
                                                         
-                                                        {/* 프로그레스 바 */}
                                                         <div className="w-full h-2 bg-slate-800 rounded-full mt-1 z-10">
                                                             <div 
                                                                 className={`h-full rounded-full transition-all duration-500 ${hasEarnedBadge ? 'bg-yellow-400 shadow-[0_0_10px_rgba(250,204,21,0.5)]' : 'bg-cyan-500'}`} 
@@ -548,7 +615,6 @@
                                                             ></div>
                                                         </div>
 
-                                                        {/* 콤보 표시 */}
                                                         <div className="absolute top-3 right-3 z-10">
                                                             {combo > 1 && <div className="text-orange-400 font-bold text-sm animate-pulse">🔥 {combo} COMBO!</div>}
                                                             {hasEarnedBadge && combo <= 1 && <div className="text-yellow-400 font-bold text-sm">🌟 마스터 뱃지</div>}
@@ -563,7 +629,7 @@
                                                     </button>
                                                     
                                                     <p className="text-sm text-slate-400 leading-relaxed bg-slate-800/50 p-3 rounded-lg">
-                                                        <span className="text-red-400 font-bold">※ 규칙:</span> 진하게 보이는 위치(허상)에 속지 말고, <br/>희미한 실제 물고기의 <span className="text-red-400 font-bold">빨간 점(🔴)</span>을 정확히 맞추세요!
+                                                        <span className="text-red-400 font-bold">※ 규칙:</span> 진하게 보이는 위치(허상)에 속지 말고, 희미한 실제 물고기의 <span className="text-red-400 font-bold">빨간 점(🔴)</span>을 정확히 맞추세요!
                                                     </p>
                                                 </div>
                                             </>
@@ -577,11 +643,20 @@
                                         </button>
                                     </div>
 
-                                    {/* SVG 캔버스 영역 */}
+                                    {/* SVG 캔버스 영역 (터치/드래그 이벤트 바인딩) */}
                                     <div className="lg:w-2/3 glass-panel rounded-2xl overflow-hidden shadow-2xl border-slate-600 relative order-1 lg:order-2">
-                                        <svg viewBox="0 0 500 500" className="w-full h-full max-h-[50vh] lg:max-h-[80vh] bg-black block" style={{filter: 'drop-shadow(0 0 20px rgba(0,0,0,0.5))'}}>
+                                        <svg 
+                                            ref={svgRef}
+                                            viewBox="0 0 500 500" 
+                                            className={`w-full h-full max-h-[50vh] lg:max-h-[80vh] bg-black block touch-none ${(simMode === 'game' && gameState !== 'aiming') ? 'cursor-not-allowed' : 'cursor-crosshair'}`}
+                                            style={{filter: 'drop-shadow(0 0 20px rgba(0,0,0,0.5))'}}
+                                            onPointerDown={handlePointerDown}
+                                            onPointerMove={handlePointerMove}
+                                            onPointerUp={handlePointerUp}
+                                            onPointerCancel={handlePointerUp}
+                                            onPointerLeave={handlePointerUp}
+                                        >
                                             <defs>
-                                                {/* 레이저 네온 효과 필터 */}
                                                 <filter id="glowCyan" x="-20%" y="-20%" width="140%" height="140%">
                                                     <feGaussianBlur stdDeviation="4" result="blur" />
                                                     <feComposite in="SourceGraphic" in2="blur" operator="over" />
@@ -590,7 +665,6 @@
                                                     <feGaussianBlur stdDeviation="6" result="blur" />
                                                     <feComposite in="SourceGraphic" in2="blur" operator="over" />
                                                 </filter>
-                                                {/* 각도기 패턴 */}
                                                 <pattern id="grid" width="25" height="25" patternUnits="userSpaceOnUse">
                                                     <path d="M 25 0 L 0 0 0 25" fill="none" stroke="rgba(255,255,255,0.05)" strokeWidth="1"/>
                                                 </pattern>
@@ -627,10 +701,24 @@
                                                         <path d={`M 250 350 A 100 100 0 0 0 ${250 + 100*Math.sin(angle2*Math.PI/180)} ${250 + 100*Math.cos(angle2*Math.PI/180)}`} fill="none" stroke="rgba(6,182,212,0.5)" strokeWidth="2" />
                                                     )}
 
-                                                    {/* 레이저 발사기 (장식) */}
-                                                    <g transform={`translate(${startX}, ${startY}) rotate(${-angle1})`}>
-                                                        <rect x="-10" y="-20" width="20" height="30" fill="#334155" rx="3" stroke="#94a3b8" />
-                                                        <circle cx="0" cy="10" r="4" fill="#06b6d4" />
+                                                    {/* 레이저 발사장치 (디자인 업그레이드) */}
+                                                    <g transform={`translate(${startX}, ${startY}) rotate(${-angle1})`} className="cursor-grab active:cursor-grabbing">
+                                                        {/* 본체 */}
+                                                        <rect x="-14" y="-45" width="28" height="32" rx="4" fill="#1e293b" stroke="#475569" strokeWidth="2" />
+                                                        {/* 본체 그립(미끄럼 방지 줄무늬) */}
+                                                        <line x1="-6" y1="-35" x2="-6" y2="-20" stroke="#0f172a" strokeWidth="3" strokeLinecap="round" />
+                                                        <line x1="0" y1="-35" x2="0" y2="-20" stroke="#0f172a" strokeWidth="3" strokeLinecap="round" />
+                                                        <line x1="6" y1="-35" x2="6" y2="-20" stroke="#0f172a" strokeWidth="3" strokeLinecap="round" />
+                                                        {/* 총구 연결부 */}
+                                                        <path d="M -10 -13 L 10 -13 L 6 -5 L -6 -5 Z" fill="#334155" stroke="#64748b" strokeWidth="1" />
+                                                        {/* 뾰족한 노즐 팁 */}
+                                                        <path d="M -5 -5 L 5 -5 L 3 0 L -3 0 Z" fill="#94a3b8" />
+                                                        {/* 레이저 발광 포인트 */}
+                                                        <circle cx="0" cy="0" r="4" fill="#06b6d4" filter="url(#glowCyan)" />
+                                                        {/* 처음 사용자를 위한 드래그 힌트 애니메이션 */}
+                                                        {!isDragging && angle1 === 45 && (
+                                                            <circle cx="0" cy="0" r="24" fill="none" stroke="rgba(6,182,212,0.8)" strokeWidth="2" className="animate-ping" />
+                                                        )}
                                                     </g>
 
                                                     {/* 레이저 광선 (입사) */}
@@ -658,13 +746,13 @@
                                                 </>
                                             ) : (
                                                 <>
-                                                    {/* 겉보기 위치 (허상) - 낚시꾼 눈에 뚜렷하게 보이는 가짜 위치 */}
+                                                    {/* 겉보기 위치 (허상) */}
                                                     <g opacity={gameState === 'aiming' ? "1" : "0.4"}>
                                                         <text x={apparentFishPos.x} y={apparentFishPos.y} fontSize="32" textAnchor="middle" dominantBaseline="middle">🐟</text>
                                                         <text x={apparentFishPos.x + 25} y={apparentFishPos.y} fill="#94a3b8" fontSize="12" dominantBaseline="middle" fontWeight="bold">👀 보이는 위치</text>
                                                     </g>
 
-                                                    {/* 실제 물고기 위치 - 물속 깊이 숨어있어 희미함 */}
+                                                    {/* 실제 물고기 위치 */}
                                                     <g opacity={gameState === 'hit' ? "1" : "0.2"}>
                                                         <text x={fishPos.x} y={fishPos.y} fontSize="32" textAnchor="middle" dominantBaseline="middle" className={gameState === 'hit' ? 'animate-bounce' : ''}>🐟</text>
                                                         <text x={fishPos.x + 25} y={fishPos.y} fill="#fca5a5" fontSize="12" dominantBaseline="middle">🎯 실제 위치</text>
@@ -677,13 +765,27 @@
                                                     {/* 조준선 (공기 중 입사 광선) */}
                                                     <line x1={gStartX} y1={gStartY} x2={cx} y2={cy} stroke="#ef4444" strokeWidth="4" strokeLinecap="round" />
                                                     
-                                                    {/* 레이저 발사기 (장식) */}
-                                                    <g transform={`translate(${gStartX}, ${gStartY}) rotate(${-gameAngle})`}>
-                                                        <rect x="-10" y="-20" width="20" height="30" fill="#334155" rx="3" stroke="#94a3b8" />
-                                                        <circle cx="0" cy="10" r="4" fill="#ef4444" />
+                                                    {/* 레이저 발사장치 (디자인 업그레이드) */}
+                                                    <g transform={`translate(${gStartX}, ${gStartY}) rotate(${-gameAngle})`} className={gameState === 'aiming' ? "cursor-grab active:cursor-grabbing" : ""}>
+                                                        {/* 본체 */}
+                                                        <rect x="-14" y="-45" width="28" height="32" rx="4" fill="#1e293b" stroke="#475569" strokeWidth="2" />
+                                                        {/* 본체 그립(미끄럼 방지 줄무늬) */}
+                                                        <line x1="-6" y1="-35" x2="-6" y2="-20" stroke="#0f172a" strokeWidth="3" strokeLinecap="round" />
+                                                        <line x1="0" y1="-35" x2="0" y2="-20" stroke="#0f172a" strokeWidth="3" strokeLinecap="round" />
+                                                        <line x1="6" y1="-35" x2="6" y2="-20" stroke="#0f172a" strokeWidth="3" strokeLinecap="round" />
+                                                        {/* 총구 연결부 */}
+                                                        <path d="M -10 -13 L 10 -13 L 6 -5 L -6 -5 Z" fill="#334155" stroke="#64748b" strokeWidth="1" />
+                                                        {/* 뾰족한 노즐 팁 */}
+                                                        <path d="M -5 -5 L 5 -5 L 3 0 L -3 0 Z" fill="#94a3b8" />
+                                                        {/* 레이저 발광 포인트 */}
+                                                        <circle cx="0" cy="0" r="4" fill="#ef4444" filter="url(#glowRed)" />
+                                                        {/* 처음 사용자를 위한 드래그 힌트 애니메이션 */}
+                                                        {!isDragging && gameAngle === 45 && gameState === 'aiming' && (
+                                                            <circle cx="0" cy="0" r="24" fill="none" stroke="rgba(239,68,68,0.8)" strokeWidth="2" className="animate-ping" />
+                                                        )}
                                                     </g>
 
-                                                    {/* 항상 조준 가이드선 (직진 경로) 표시하여 굴절 경로와 비교되게 함 */}
+                                                    {/* 항상 조준 가이드선 (직진 경로) 표시 */}
                                                     <line x1={cx} y1={cy} x2={gEndX_straight} y2={gEndY_straight} stroke="#ef4444" strokeWidth="2" strokeDasharray="5,5" opacity="0.4" />
                                                     
                                                     {/* 발사된 레이저 (실제 굴절 경로) */}
