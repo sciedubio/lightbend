@@ -2,7 +2,8 @@
 <html lang="ko">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="theme-color" content="#0f172a">
     <title>가상 광학 실험실: 빛의 굴절</title>
@@ -10,70 +11,104 @@
     <!-- Fonts -->
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700;900&display=swap" rel="stylesheet">
     
-    <!-- Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tailwind CSS (버전 고정) -->
+    <script src="https://cdn.tailwindcss.com/3.4.3"></script>
     <script>
         tailwind.config = {
             theme: {
                 extend: {
                     fontFamily: { sans: ['Noto Sans KR', 'sans-serif'] },
                     colors: {
-                        medium1: '#1e293b', // 상단 매질 (기본 공기)
-                        medium2: '#0f172a', // 하단 매질 (기본 물)
-                        laser: '#06b6d4',   // 기본 레이저 (Cyan)
-                        tir: '#ef4444',     // 전반사 레이저 (Red)
+                        medium1: '#1e293b', 
+                        medium2: '#0f172a', 
+                        laser: '#06b6d4',   
+                        tir: '#ef4444',     
                     }
                 }
             }
         }
     </script>
 
-    <!-- React & Babel -->
-    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
-    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
-    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- React & Babel (버전 고정) -->
+    <script src="https://unpkg.com/react@18.2.0/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18.2.0/umd/react-dom.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone@7.23.5/babel.min.js"></script>
 
     <style>
         :root {
-            --main-color: #06b6d4; /* Cyan-500 */
-            --bg-color: #020617; /* Slate-950 */
+            --main-color: #06b6d4;
+            --bg-color: #020617;
         }
         body {
             background-color: var(--bg-color);
             color: #f8fafc;
-            overscroll-behavior: none; /* 드래그 시 브라우저 바운스 방지 */
+            overscroll-behavior: none;
         }
-        /* 글래스모피즘 유틸리티 */
+        /* 글래스모피즘 */
         .glass-panel {
             background: rgba(30, 41, 59, 0.7);
             backdrop-filter: blur(12px);
             -webkit-backdrop-filter: blur(12px);
             border: 1px solid rgba(255, 255, 255, 0.1);
         }
-        /* 스크롤바 숨기기 */
+        /* 스크롤바 */
         ::-webkit-scrollbar { width: 8px; }
         ::-webkit-scrollbar-track { background: transparent; }
         ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 4px; }
-        /* 버튼 클릭 애니메이션 */
+        
         .btn-active { transition: transform 0.1s; }
         .btn-active:active { transform: scale(0.95); }
         
-        /* 레이저 광선 애니메이션 */
         @keyframes pulse-glow {
             0%, 100% { filter: drop-shadow(0 0 5px currentColor); }
             50% { filter: drop-shadow(0 0 15px currentColor); }
         }
         .laser-beam { animation: pulse-glow 2s infinite ease-in-out; }
+        
+        /* 모바일 100dvh 지원 보완 */
+        .min-h-100dvh { min-height: 100vh; min-height: 100dvh; }
     </style>
 </head>
 <body>
     <div id="root"></div>
 
-    <script type="text/babel">
+    <script type="text/babel" data-presets="react">
         // ==========================================
         // [필수] 구글 앱스 스크립트 웹앱 URL을 입력하세요
         // ==========================================
         const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyPoKM-JAVEn5BXlp16eQ2zKLlkb1PKDUdO1Jq5dm-FVp5UZfEIzGenemmDmqSQ0v0/exec"; 
+
+        // --- 앱스 스크립트 템플릿 코드 ---
+        const DOPOST_CODE = `function doPost(e) {
+  try {
+    var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+    
+    // 시트가 완전히 비어있을 경우 헤더를 자동 생성합니다.
+    if (sheet.getLastRow() === 0) {
+      sheet.appendRow(["시간", "학번", "이름", "실험명", "설정", "결과", "퀴즈점수", "게임점수", "알게된점"]);
+    }
+
+    var data = JSON.parse(e.postData.contents);
+    
+    sheet.appendRow([
+      new Date(),
+      data.studentId,
+      data.studentName,
+      data.experiment,
+      data.setting,
+      data.resultData,
+      data.quizScore,
+      data.gameScore,
+      data.learningText
+    ]);
+    
+    return ContentService.createTextOutput(JSON.stringify({"result":"success"}))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch(error) {
+    return ContentService.createTextOutput(JSON.stringify({"result":"error", "error": error.toString()}))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}`;
 
         // --- 데이터 정의 ---
         const MEDIUMS = {
@@ -96,29 +131,29 @@
             { id: 10, text: "볼록 렌즈로 물체를 확대해서 볼 수 있는 원리는 빛의 굴절을 이용한 것이다.", answer: "O", exp: "렌즈를 통과하는 빛이 굴절되어 초점이 모이거나 퍼지는 원리를 이용합니다." }
         ];
 
-        // --- 아이콘 컴포넌트 (SVG) ---
+        // --- 아이콘 컴포넌트 ---
         const IconSettings = () => <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>;
 
         const App = () => {
             // --- 상태 관리 ---
-            const [view, setView] = React.useState('intro'); // 'intro', 'sim', 'report'
+            const [view, setView] = React.useState('intro');
             
             // --- 게임 모드 상태 ---
-            const [simMode, setSimMode] = React.useState('basic'); // 'basic', 'game'
+            const [simMode, setSimMode] = React.useState('basic');
             const [fishPos, setFishPos] = React.useState({ x: 350, y: 380 });
-            const [gameState, setGameState] = React.useState('aiming'); // 'aiming', 'fired', 'hit'
+            const [gameState, setGameState] = React.useState('aiming');
             const [gameAngle, setGameAngle] = React.useState(45);
             const [gameHint, setGameHint] = React.useState('물고기의 과녁(🔴)을 정확히 맞춰보세요!');
             
-            // 게임 점수 상태 추가
+            // 게임 점수 상태
             const [score, setScore] = React.useState(0);
             const [combo, setCombo] = React.useState(0);
-            const [hasEarnedBadge, setHasEarnedBadge] = React.useState(false); // 1000점 뱃지 획득 여부
+            const [hasEarnedBadge, setHasEarnedBadge] = React.useState(false);
             
             // 시뮬레이션 상태
             const [m1Key, setM1Key] = React.useState('air');
             const [m2Key, setM2Key] = React.useState('water');
-            const [angle1, setAngle1] = React.useState(45); // 입사각 (0 ~ 89)
+            const [angle1, setAngle1] = React.useState(45);
             
             // 학생 및 결과 상태
             const [studentId, setStudentId] = React.useState('');
@@ -128,34 +163,48 @@
             // 퀴즈 상태
             const [quizzes, setQuizzes] = React.useState([]);
             const [quizAnswers, setQuizAnswers] = React.useState([null, null, null]);
-            const [quizResult, setQuizResult] = React.useState(null); // 제출 후 피드백용
+            const [quizResult, setQuizResult] = React.useState(null);
             
             // UI 상태
-            const [alertData, setAlertData] = React.useState(null); // {title, msg, type}
+            const [alertData, setAlertData] = React.useState(null);
             const [showGuide, setShowGuide] = React.useState(false);
             const [isLoading, setIsLoading] = React.useState(false);
 
-            // --- 캔버스 드래그 인터랙션 상태 ---
+            // --- 캔버스 드래그 상태 ---
             const svgRef = React.useRef(null);
             const [isDragging, setIsDragging] = React.useState(false);
 
-            // --- 물리 엔진 연산 ---
+            // --- 브라우저 뒤로가기(History API) 적용 ---
+            React.useEffect(() => {
+                window.history.replaceState({ view: 'intro' }, '', '#intro');
+                
+                const handlePopState = (e) => {
+                    if (e.state && e.state.view) {
+                        setView(e.state.view);
+                    } else {
+                        setView('intro');
+                    }
+                };
+                window.addEventListener('popstate', handlePopState);
+                return () => window.removeEventListener('popstate', handlePopState);
+            }, []);
+
+            const navigate = (newView) => {
+                setView(newView);
+                window.history.pushState({ view: newView }, '', '#' + newView);
+            };
+
+            // --- 물리 연산 ---
             const n1 = MEDIUMS[m1Key].n;
             const n2 = MEDIUMS[m2Key].n;
-            
-            // 입사각을 라디안으로 변환
             const rad1 = angle1 * (Math.PI / 180);
-            
-            // 스넬의 법칙: n1 * sin(θ1) = n2 * sin(θ2)
-            // sin(θ2) = (n1 / n2) * sin(θ1)
             const sinTheta2 = (n1 / n2) * Math.sin(rad1);
             
             let angle2 = 0;
-            let isTIR = false; // 전반사 여부 (Total Internal Reflection)
-            
+            let isTIR = false;
             if (sinTheta2 > 1 || sinTheta2 < -1) {
                 isTIR = true;
-                angle2 = angle1; // 전반사 시 반사각 = 입사각
+                angle2 = angle1;
             } else {
                 angle2 = Math.asin(sinTheta2) * (180 / Math.PI);
             }
@@ -176,42 +225,67 @@
                 }
             }, [score, hasEarnedBadge]);
 
+            // 클립보드 복사 폴백 지원
+            const copyCodeToClipboard = () => {
+                if (navigator.clipboard && window.isSecureContext) {
+                    navigator.clipboard.writeText(DOPOST_CODE).then(() => {
+                        showAlert("복사 성공", "앱스 스크립트 코드가 복사되었습니다.", "success");
+                    }).catch(() => fallbackCopyTextToClipboard(DOPOST_CODE));
+                } else {
+                    fallbackCopyTextToClipboard(DOPOST_CODE);
+                }
+            };
+
+            const fallbackCopyTextToClipboard = (text) => {
+                const textArea = document.createElement("textarea");
+                textArea.value = text;
+                textArea.style.position = "fixed";
+                textArea.style.top = "0";
+                textArea.style.left = "0";
+                textArea.style.width = "2em";
+                textArea.style.height = "2em";
+                textArea.style.padding = "0";
+                textArea.style.border = "none";
+                textArea.style.outline = "none";
+                textArea.style.boxShadow = "none";
+                textArea.style.background = "transparent";
+                document.body.appendChild(textArea);
+                textArea.focus();
+                textArea.select();
+                try {
+                    document.execCommand('copy');
+                    showAlert("복사 성공", "앱스 스크립트 코드가 복사되었습니다.", "success");
+                } catch (err) {
+                    showAlert("복사 실패", "브라우저 보안으로 인해 복사할 수 없습니다. 직접 텍스트를 드래그하여 복사해 주세요.", "error");
+                }
+                document.body.removeChild(textArea);
+            };
+
             // --- 캔버스 드래그 (Pointer Events) ---
             const updateAngleFromEvent = React.useCallback((e) => {
-                // 게임 모드에서 발사 후에는 조작 불가
                 if (simMode === 'game' && gameState !== 'aiming') return;
-
                 const svg = svgRef.current;
                 if (!svg) return;
 
                 let pt = svg.createSVGPoint();
                 pt.x = e.clientX;
                 pt.y = e.clientY;
-
                 let cursorPoint;
-                try {
-                    cursorPoint = pt.matrixTransform(svg.getScreenCTM().inverse());
-                } catch(err) {
-                    return;
-                }
+                try { cursorPoint = pt.matrixTransform(svg.getScreenCTM().inverse()); } 
+                catch(err) { return; }
 
-                // 중심점 (250, 250)
                 let dx = 250 - cursorPoint.x;
                 let dy = 250 - cursorPoint.y;
-
-                // y축 깊이 제한 (수평선 이하로 내려가지 않도록)
                 if (dy < 10) dy = 10;
-                // 오른쪽 영역 터치 시 0도(수직)로 고정
                 if (dx < 0) dx = 0;
 
                 let newAngle = Math.atan2(dx, dy) * (180 / Math.PI);
                 newAngle = Math.max(0, Math.min(89.9, newAngle));
-                newAngle = Math.round(newAngle * 10) / 10; // 소수점 첫째자리
+                newAngle = Math.round(newAngle * 10) / 10;
 
-                if (simMode === 'basic') {
-                    setAngle1(newAngle);
-                } else {
-                    newAngle = Math.min(80, newAngle); // 게임 모드는 최대 80도 제한
+                if (simMode === 'basic') setAngle1(newAngle);
+                else {
+                    newAngle = Math.min(80, newAngle);
                     setGameAngle(newAngle);
                 }
             }, [simMode, gameState]);
@@ -235,15 +309,14 @@
 
             // --- 물고기 게임 로직 ---
             const spawnFish = () => {
-                const targetTheta2 = (25 + Math.random() * 20) * (Math.PI / 180); // 25~45도 (굴절 차이 극대화)
-                const depth = 140 + Math.random() * 50; // 140~190 깊이
+                const targetTheta2 = (25 + Math.random() * 20) * (Math.PI / 180); 
+                const depth = 140 + Math.random() * 50; 
                 setFishPos({ x: 250 + depth * Math.tan(targetTheta2), y: 250 + depth });
                 setGameState('aiming');
                 setGameAngle(45.0);
                 setGameHint('물고기의 과녁(🔴)을 정확히 맞춰보세요!');
             };
 
-            // 모드 변경 시 물고기 초기화
             React.useEffect(() => {
                 if (simMode === 'game') spawnFish();
             }, [simMode]);
@@ -254,53 +327,38 @@
                 const gameRad2 = Math.asin(gameSinTheta2);
                 const dx = fishPos.x - 250;
                 const dy = fishPos.y - 250;
-                // 직선 방정식과 점 사이의 거리
                 const dist = Math.abs(dx * Math.cos(gameRad2) - dy * Math.sin(gameRad2));
                 const isForward = dx * Math.sin(gameRad2) + dy * Math.cos(gameRad2) > 0;
                 
-                if (isForward && dist < 10) { // 과녁 중심점 기준 반경 10 이내
+                if (isForward && dist < 10) { 
                     setGameState('hit');
-                    const earnedPoints = 100 + (combo * 20); // 콤보 보너스
+                    const earnedPoints = 100 + (combo * 20); 
                     setScore(prev => prev + earnedPoints);
                     setCombo(prev => prev + 1);
                     setGameHint(`🎉 명중! (+${earnedPoints}점) ${combo > 0 ? `| 🔥 ${combo+1}연속 콤보!` : ''}`);
-                    
-                    setTimeout(() => {
-                        spawnFish();
-                    }, 2000);
+                    setTimeout(() => spawnFish(), 2000);
                 } else {
                     setGameState('fired');
-                    setCombo(0); // 콤보 초기화
-                    setScore(prev => Math.max(0, prev - 10)); // 감점
+                    setCombo(0); 
+                    setScore(prev => Math.max(0, prev - 10)); 
                     
-                    const targetTheta2 = Math.atan2(dx, dy); // 실제 물고기가 있는 각도
+                    const targetTheta2 = Math.atan2(dx, dy); 
                     let hintMsg = "앗, 빗나갔어요! (-10점)";
-                    
-                    if (Math.abs(gameRad2 - targetTheta2) < 0.03) {
-                        hintMsg = "거의 다 맞았어요! 각도를 1~2도만 미세하게 조절하세요.";
-                    } else if (gameRad2 < targetTheta2) {
-                        hintMsg = "물고기 왼쪽으로 빗나갔습니다. 입사각을 키워보세요.";
-                    } else {
-                        hintMsg = "물고기 오른쪽으로 빗나갔습니다. 입사각을 줄여보세요.";
-                    }
+                    if (Math.abs(gameRad2 - targetTheta2) < 0.03) hintMsg = "거의 다 맞았어요! 각도를 미세하게 조절하세요.";
+                    else if (gameRad2 < targetTheta2) hintMsg = "물고기 왼쪽으로 빗나갔습니다. 입사각을 키워보세요.";
+                    else hintMsg = "물고기 오른쪽으로 빗나갔습니다. 입사각을 줄여보세요.";
                     
                     setGameHint(hintMsg);
-
-                    setTimeout(() => {
-                        setGameState(prev => prev === 'fired' ? 'aiming' : prev);
-                    }, 1500);
+                    setTimeout(() => setGameState(prev => prev === 'fired' ? 'aiming' : prev), 1500);
                 }
             };
 
-            const startSimulation = () => setView('sim');
-            
             const goReport = () => {
-                // 퀴즈 랜덤 추출 (3개)
                 const shuffled = [...QUIZ_POOL].sort(() => 0.5 - Math.random());
                 setQuizzes(shuffled.slice(0, 3));
                 setQuizAnswers([null, null, null]);
                 setQuizResult(null);
-                setView('report');
+                navigate('report');
             };
 
             const handleQuizSelect = (index, selection) => {
@@ -323,14 +381,12 @@
                     return;
                 }
 
-                // 퀴즈 채점 (변수명을 finalQuizScore로 변경하여 게임 score와 충돌 방지)
                 let finalQuizScore = 0;
                 quizzes.forEach((q, idx) => {
                     if (q.answer === quizAnswers[idx]) finalQuizScore += 33.3;
                 });
                 finalQuizScore = Math.round(finalQuizScore);
 
-                // 결과 상태 저장 (모달 표시용)
                 const resultsInfo = quizzes.map((q, idx) => ({
                     correct: q.answer === quizAnswers[idx],
                     exp: q.exp
@@ -338,7 +394,7 @@
                 setQuizResult({ score: finalQuizScore, details: resultsInfo });
 
                 if (!GOOGLE_SCRIPT_URL) {
-                    showAlert("테스트 제출 성공", `제출 기능은 설정되지 않았습니다.\n(퀴즈: ${finalQuizScore}점 / 게임: ${score}점)\n\n교사 가이드를 참고하여 구글 시트를 연동하세요.`, "success");
+                    showAlert("제출 시뮬레이션 성공", `연동된 시트가 없어 실제 데이터는 전송되지 않았습니다.\n(퀴즈: ${finalQuizScore}점 / 게임: ${score}점)\n\n교사 가이드를 참고하여 구글 시트를 연동하세요.`, "success");
                     return;
                 }
 
@@ -351,7 +407,7 @@
                         setting: `매질1(${MEDIUMS[m1Key].name}) -> 매질2(${MEDIUMS[m2Key].name})`,
                         resultData: `입사각 ${angle1}도 -> ${isTIR ? '전반사' : `굴절각 ${angle2.toFixed(1)}도`}`,
                         quizScore: finalQuizScore,
-                        gameScore: score, // 게임 점수 데이터 추가
+                        gameScore: score, 
                         learningText: learning
                     };
 
@@ -363,7 +419,6 @@
                     });
                     
                     showAlert("제출 완료!", `실험 결과가 성공적으로 기록되었습니다.\n퀴즈: ${finalQuizScore}점 / 게임: ${score}점`, "success");
-                    
                 } catch (error) {
                     showAlert("제출 실패", "네트워크 오류가 발생했습니다. 다시 시도해주세요.", "error");
                 } finally {
@@ -371,17 +426,12 @@
                 }
             };
 
-            // --- 렌더링 영역 ---
+            // --- SVG 도해 변수 ---
+            const cx = 250; 
+            const cy = 250; 
+            const emitterDist = 200; 
+            const rayLen = 600;      
             
-            // SVG 도해용 변수 계산
-            const cx = 250; // 중심 x
-            const cy = 250; // 중심 y
-            
-            // [업데이트] 발사장치 위치 거리(캔버스 내부)와 실제 빛의 길이 분리
-            const emitterDist = 200; // 발사장치가 중심에서 떨어져 있는 거리 (캔버스 500x500 내부에 위치)
-            const rayLen = 600;      // 뻗어나가는 레이저 광선의 길이 (화면 끝까지)
-            
-            // --- 기본 모드 계산 ---
             const startX = cx - emitterDist * Math.sin(rad1);
             const startY = cy - emitterDist * Math.cos(rad1);
 
@@ -398,7 +448,6 @@
                 rayColor = "text-cyan-400";
             }
 
-            // --- 게임 모드 계산 ---
             const gameRad1 = gameAngle * (Math.PI / 180);
             const gameSinTheta2 = (1.00 / 1.33) * Math.sin(gameRad1);
             const gameRad2 = Math.asin(gameSinTheta2);
@@ -406,23 +455,18 @@
             const gStartX = cx - emitterDist * Math.sin(gameRad1);
             const gStartY = cy - emitterDist * Math.cos(gameRad1);
             
-            // 발사 시 굴절선
             const gEndX_refr = cx + rayLen * Math.sin(gameRad2);
             const gEndY_refr = cy + rayLen * Math.cos(gameRad2);
-            
-            // 조준선 (직진할 경우)
             const gEndX_straight = cx + rayLen * Math.sin(gameRad1);
             const gEndY_straight = cy + rayLen * Math.cos(gameRad1);
             
-            // 겉보기 위치 (수직 깊이가 굴절률에 반비례하여 얕아보임)
             const apparentDepth = (fishPos.y - 250) / 1.33;
             const apparentY = 250 + apparentDepth;
             const apparentFishPos = { x: fishPos.x, y: apparentY };
 
             return (
-                <div className="min-h-screen flex flex-col relative">
-                    {/* 상단 네비게이션 */}
-                    <header className="p-4 flex justify-between items-center z-10 glass-panel border-b-0 border-slate-700">
+                <div className="min-h-100dvh flex flex-col relative bg-slate-950">
+                    <header className="p-4 flex justify-between items-center z-10 glass-panel border-b-0 border-slate-700 safe-area-pt">
                         <h1 className="text-xl md:text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-cyan-400 to-blue-500">
                             ✨ 가상 광학 실험실
                         </h1>
@@ -434,7 +478,6 @@
                         </button>
                     </header>
 
-                    {/* 메인 컨텐츠 영역 */}
                     <main className="flex-grow flex items-center justify-center p-4">
                         <div className="w-full max-w-5xl">
                             
@@ -454,11 +497,10 @@
                                         <ul className="list-disc list-inside text-slate-300 space-y-1 text-sm md:text-base">
                                             <li>입사각이 커질 때 굴절각은 어떻게 변하는지 관찰하기</li>
                                             <li>공기에서 물, 물에서 공기로 갈 때 빛이 어느 쪽으로 꺾이는지 비교하기</li>
-                                            <li>'전반사' 현상이 일어나는 조건 찾아보기</li>
                                         </ul>
                                     </div>
                                     <button 
-                                        onClick={startSimulation}
+                                        onClick={() => navigate('sim')}
                                         className="btn-active w-full sm:w-auto bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-bold py-4 px-12 rounded-full shadow-[0_0_20px_rgba(6,182,212,0.4)] text-lg"
                                     >
                                         실험실 입장하기
@@ -470,10 +512,7 @@
                             {/* --- STEP 2: SIMULATION --- */}
                             {view === 'sim' && (
                                 <div className="flex flex-col lg:flex-row gap-6">
-                                    {/* 조작 패널 */}
                                     <div className="lg:w-1/3 glass-panel rounded-2xl p-6 shadow-xl flex flex-col gap-6 h-fit order-2 lg:order-1">
-                                        
-                                        {/* 모드 탭 */}
                                         <div className="flex bg-slate-800 p-1 rounded-xl">
                                             <button 
                                                 onClick={() => setSimMode('basic')}
@@ -493,10 +532,9 @@
                                                         실험 조건 설정
                                                     </h3>
                                                     
-                                                    {/* 최우선 조작: 입사각 슬라이더 */}
                                                     <div className="bg-slate-800/80 p-4 rounded-xl border border-slate-600 mb-4">
                                                         <div className="flex justify-between mb-2">
-                                                            <label className="text-sm font-bold text-white flex items-center gap-2">
+                                                            <label className="text-sm font-bold text-white flex items-center gap-2 flex-wrap">
                                                                 입사각 조절
                                                                 <span className="text-xs font-normal text-cyan-300 animate-pulse">💡 캔버스를 직접 드래그 해보세요!</span>
                                                             </label>
@@ -510,7 +548,6 @@
                                                         />
                                                     </div>
 
-                                                    {/* 결과 수치 패널 */}
                                                     <div className={`p-4 rounded-xl border mb-4 ${isTIR ? 'bg-red-900/20 border-red-500/50' : 'bg-cyan-900/20 border-cyan-500/50'}`}>
                                                         <h4 className="text-sm text-slate-300 mb-2">현재 상태 결과</h4>
                                                         {isTIR ? (
@@ -527,7 +564,6 @@
                                                     </div>
 
                                                     <div className="space-y-4">
-                                                        {/* 매질 1 선택 */}
                                                         <div className="bg-slate-800/80 p-3 rounded-xl border border-slate-600">
                                                             <label className="block text-sm text-slate-400 mb-1">위쪽 물질 (매질 1)</label>
                                                             <select 
@@ -541,7 +577,6 @@
                                                             </select>
                                                         </div>
 
-                                                        {/* 매질 2 선택 */}
                                                         <div className="bg-slate-800/80 p-3 rounded-xl border border-slate-600">
                                                             <label className="block text-sm text-slate-400 mb-1">아래쪽 물질 (매질 2)</label>
                                                             <select 
@@ -565,7 +600,6 @@
                                                         미션: 물고기 잡기
                                                     </h3>
                                                     
-                                                    {/* 슬라이더 패널을 최상단으로 이동 */}
                                                     <div className="bg-slate-800/80 px-4 py-5 rounded-xl border border-slate-600 mb-3">
                                                         <div className="flex justify-between mb-3">
                                                             <label className="text-sm font-bold text-white flex flex-col sm:flex-row gap-1">
@@ -595,7 +629,6 @@
                                                         💡 {gameHint}
                                                     </p>
                                                     
-                                                    {/* 점수판 */}
                                                     <div className="flex flex-col bg-slate-900 border border-slate-700 p-3 rounded-xl mb-3 shadow-inner relative overflow-hidden">
                                                         {hasEarnedBadge && <div className="absolute inset-0 bg-gradient-to-r from-transparent via-yellow-500/20 to-transparent animate-[pulse_2s_infinite]"></div>}
                                                         
@@ -627,10 +660,6 @@
                                                     >
                                                         🔄 물고기 위치 바꾸기
                                                     </button>
-                                                    
-                                                    <p className="text-sm text-slate-400 leading-relaxed bg-slate-800/50 p-3 rounded-lg">
-                                                        <span className="text-red-400 font-bold">※ 규칙:</span> 진하게 보이는 위치(허상)에 속지 말고, 희미한 실제 물고기의 <span className="text-red-400 font-bold">빨간 점(🔴)</span>을 정확히 맞추세요!
-                                                    </p>
                                                 </div>
                                             </>
                                         )}
@@ -643,12 +672,12 @@
                                         </button>
                                     </div>
 
-                                    {/* SVG 캔버스 영역 (터치/드래그 이벤트 바인딩) */}
-                                    <div className="lg:w-2/3 glass-panel rounded-2xl overflow-hidden shadow-2xl border-slate-600 relative order-1 lg:order-2">
+                                    {/* SVG 캔버스 영역 */}
+                                    <div className="lg:w-2/3 glass-panel rounded-2xl overflow-hidden shadow-2xl border-slate-600 relative order-1 lg:order-2 flex flex-col">
                                         <svg 
                                             ref={svgRef}
                                             viewBox="0 0 500 500" 
-                                            className={`w-full h-full max-h-[50vh] lg:max-h-[80vh] bg-black block touch-none ${(simMode === 'game' && gameState !== 'aiming') ? 'cursor-not-allowed' : 'cursor-crosshair'}`}
+                                            className={`w-full h-full min-h-[280px] max-h-[50vh] lg:max-h-[80vh] bg-black block touch-none ${(simMode === 'game' && gameState !== 'aiming') ? 'cursor-not-allowed' : 'cursor-crosshair'}`}
                                             style={{filter: 'drop-shadow(0 0 20px rgba(0,0,0,0.5))'}}
                                             onPointerDown={handlePointerDown}
                                             onPointerMove={handlePointerMove}
@@ -670,61 +699,45 @@
                                                 </pattern>
                                             </defs>
 
-                                            {/* 배경 매질 */}
                                             <rect x="0" y="0" width="500" height="250" fill={simMode === 'game' ? MEDIUMS['air'].color : MEDIUMS[m1Key].color} className="transition-colors duration-500" />
                                             <rect x="0" y="250" width="500" height="250" fill={simMode === 'game' ? MEDIUMS['water'].color : MEDIUMS[m2Key].color} className="transition-colors duration-500" />
                                             
-                                            {/* 배경 그리드 */}
                                             <rect width="500" height="500" fill="url(#grid)" />
 
                                             {simMode === 'basic' ? (
                                                 <>
-                                                    {/* 매질 라벨 */}
                                                     <text x="20" y="30" fill="rgba(255,255,255,0.7)" fontSize="16" fontWeight="bold">{MEDIUMS[m1Key].name}</text>
                                                     <text x="20" y="280" fill="rgba(255,255,255,0.7)" fontSize="16" fontWeight="bold">{MEDIUMS[m2Key].name}</text>
 
-                                                    {/* 중심축 (법선과 경계면) */}
                                                     <line x1="0" y1="250" x2="500" y2="250" stroke="rgba(255,255,255,0.5)" strokeWidth="2" />
                                                     <line x1="250" y1="0" x2="250" y2="500" stroke="rgba(255,255,255,0.3)" strokeWidth="2" strokeDasharray="10,10" />
 
-                                                    {/* 반원 가이드 (각도기 모양) */}
                                                     <circle cx="250" cy="250" r="150" fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth="1" />
                                                     <circle cx="250" cy="250" r="100" fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth="1" />
 
-                                                    {/* 입사각 호 그리기 */}
                                                     {angle1 > 5 && (
                                                         <path d={`M 250 150 A 100 100 0 0 0 ${250 - 100*Math.sin(rad1)} ${250 - 100*Math.cos(rad1)}`} fill="none" stroke="rgba(255,255,255,0.5)" strokeWidth="2" />
                                                     )}
                                                     
-                                                    {/* 굴절/반사각 호 그리기 */}
                                                     {!isTIR && angle2 > 5 && (
                                                         <path d={`M 250 350 A 100 100 0 0 0 ${250 + 100*Math.sin(angle2*Math.PI/180)} ${250 + 100*Math.cos(angle2*Math.PI/180)}`} fill="none" stroke="rgba(6,182,212,0.5)" strokeWidth="2" />
                                                     )}
 
-                                                    {/* 레이저 발사장치 (디자인 업그레이드) */}
                                                     <g transform={`translate(${startX}, ${startY}) rotate(${-angle1})`} className="cursor-grab active:cursor-grabbing">
-                                                        {/* 본체 */}
                                                         <rect x="-14" y="-45" width="28" height="32" rx="4" fill="#1e293b" stroke="#475569" strokeWidth="2" />
-                                                        {/* 본체 그립(미끄럼 방지 줄무늬) */}
                                                         <line x1="-6" y1="-35" x2="-6" y2="-20" stroke="#0f172a" strokeWidth="3" strokeLinecap="round" />
                                                         <line x1="0" y1="-35" x2="0" y2="-20" stroke="#0f172a" strokeWidth="3" strokeLinecap="round" />
                                                         <line x1="6" y1="-35" x2="6" y2="-20" stroke="#0f172a" strokeWidth="3" strokeLinecap="round" />
-                                                        {/* 총구 연결부 */}
                                                         <path d="M -10 -13 L 10 -13 L 6 -5 L -6 -5 Z" fill="#334155" stroke="#64748b" strokeWidth="1" />
-                                                        {/* 뾰족한 노즐 팁 */}
                                                         <path d="M -5 -5 L 5 -5 L 3 0 L -3 0 Z" fill="#94a3b8" />
-                                                        {/* 레이저 발광 포인트 */}
                                                         <circle cx="0" cy="0" r="4" fill="#06b6d4" filter="url(#glowCyan)" />
-                                                        {/* 처음 사용자를 위한 드래그 힌트 애니메이션 */}
                                                         {!isDragging && angle1 === 45 && (
                                                             <circle cx="0" cy="0" r="24" fill="none" stroke="rgba(6,182,212,0.8)" strokeWidth="2" className="animate-ping" />
                                                         )}
                                                     </g>
 
-                                                    {/* 레이저 광선 (입사) */}
                                                     <line x1={startX} y1={startY} x2={cx} y2={cy} stroke="#06b6d4" strokeWidth="4" className="laser-beam text-cyan-400" filter="url(#glowCyan)" strokeLinecap="round" />
                                                     
-                                                    {/* 레이저 광선 (굴절 또는 반사) */}
                                                     <line 
                                                         x1={cx} y1={cy} 
                                                         x2={endX} y2={endY} 
@@ -735,7 +748,6 @@
                                                         strokeLinecap="round" 
                                                     />
 
-                                                    {/* 텍스트 라벨 (가운데 겹치지 않게 약간 오프셋) */}
                                                     <text x={250 - 80*Math.sin(rad1/2)} y={250 - 80*Math.cos(rad1/2) - 10} fill="white" fontSize="14" textAnchor="middle">입사각</text>
                                                     
                                                     {isTIR ? (
@@ -746,54 +758,40 @@
                                                 </>
                                             ) : (
                                                 <>
-                                                    {/* 겉보기 위치 (허상) */}
                                                     <g opacity={gameState === 'aiming' ? "1" : "0.4"}>
                                                         <text x={apparentFishPos.x} y={apparentFishPos.y} fontSize="32" textAnchor="middle" dominantBaseline="middle">🐟</text>
                                                         <text x={apparentFishPos.x + 25} y={apparentFishPos.y} fill="#94a3b8" fontSize="12" dominantBaseline="middle" fontWeight="bold">👀 보이는 위치</text>
                                                     </g>
 
-                                                    {/* 실제 물고기 위치 */}
                                                     <g opacity={gameState === 'hit' ? "1" : "0.2"}>
                                                         <text x={fishPos.x} y={fishPos.y} fontSize="32" textAnchor="middle" dominantBaseline="middle" className={gameState === 'hit' ? 'animate-bounce' : ''}>🐟</text>
                                                         <text x={fishPos.x + 25} y={fishPos.y} fill="#fca5a5" fontSize="12" dominantBaseline="middle">🎯 실제 위치</text>
                                                     </g>
 
-                                                    {/* 우기기 방지용 정밀 타겟 (과녁) */}
                                                     <circle cx={fishPos.x} cy={fishPos.y} r="4" fill="#ef4444" className={gameState === 'hit' ? 'animate-ping' : ''} />
                                                     <circle cx={fishPos.x} cy={fishPos.y} r="8" fill="none" stroke="#ef4444" strokeWidth="1" strokeDasharray="2,2" opacity="0.7" />
 
-                                                    {/* 조준선 (공기 중 입사 광선) */}
                                                     <line x1={gStartX} y1={gStartY} x2={cx} y2={cy} stroke="#ef4444" strokeWidth="4" strokeLinecap="round" />
                                                     
-                                                    {/* 레이저 발사장치 (디자인 업그레이드) */}
                                                     <g transform={`translate(${gStartX}, ${gStartY}) rotate(${-gameAngle})`} className={gameState === 'aiming' ? "cursor-grab active:cursor-grabbing" : ""}>
-                                                        {/* 본체 */}
                                                         <rect x="-14" y="-45" width="28" height="32" rx="4" fill="#1e293b" stroke="#475569" strokeWidth="2" />
-                                                        {/* 본체 그립(미끄럼 방지 줄무늬) */}
                                                         <line x1="-6" y1="-35" x2="-6" y2="-20" stroke="#0f172a" strokeWidth="3" strokeLinecap="round" />
                                                         <line x1="0" y1="-35" x2="0" y2="-20" stroke="#0f172a" strokeWidth="3" strokeLinecap="round" />
                                                         <line x1="6" y1="-35" x2="6" y2="-20" stroke="#0f172a" strokeWidth="3" strokeLinecap="round" />
-                                                        {/* 총구 연결부 */}
                                                         <path d="M -10 -13 L 10 -13 L 6 -5 L -6 -5 Z" fill="#334155" stroke="#64748b" strokeWidth="1" />
-                                                        {/* 뾰족한 노즐 팁 */}
                                                         <path d="M -5 -5 L 5 -5 L 3 0 L -3 0 Z" fill="#94a3b8" />
-                                                        {/* 레이저 발광 포인트 */}
                                                         <circle cx="0" cy="0" r="4" fill="#ef4444" filter="url(#glowRed)" />
-                                                        {/* 처음 사용자를 위한 드래그 힌트 애니메이션 */}
                                                         {!isDragging && gameAngle === 45 && gameState === 'aiming' && (
                                                             <circle cx="0" cy="0" r="24" fill="none" stroke="rgba(239,68,68,0.8)" strokeWidth="2" className="animate-ping" />
                                                         )}
                                                     </g>
 
-                                                    {/* 항상 조준 가이드선 (직진 경로) 표시 */}
                                                     <line x1={cx} y1={cy} x2={gEndX_straight} y2={gEndY_straight} stroke="#ef4444" strokeWidth="2" strokeDasharray="5,5" opacity="0.4" />
                                                     
-                                                    {/* 발사된 레이저 (실제 굴절 경로) */}
                                                     {gameState !== 'aiming' && (
                                                         <line x1={cx} y1={cy} x2={gEndX_refr} y2={gEndY_refr} stroke="#ef4444" strokeWidth="4" className="laser-beam text-red-500" filter="url(#glowRed)" strokeLinecap="round" />
                                                     )}
 
-                                                    {/* 명중 이펙트 */}
                                                     {gameState === 'hit' && (
                                                         <circle cx={fishPos.x} cy={fishPos.y} r="30" fill="none" stroke="#22c55e" strokeWidth="4" className="animate-ping" />
                                                     )}
@@ -812,7 +810,6 @@
                                         <span className="text-sm font-normal bg-slate-700 px-3 py-1 rounded-full">마지막 단계</span>
                                     </h2>
 
-                                    {/* 내 정보 입력 */}
                                     <div className="flex flex-col sm:flex-row gap-4 mb-8 bg-slate-800/50 p-4 rounded-xl border border-slate-600">
                                         <div className="flex-1">
                                             <label className="block text-sm text-slate-400 mb-1">학번 (예: 2101)</label>
@@ -832,7 +829,6 @@
                                         </div>
                                     </div>
 
-                                    {/* 랜덤 OX 퀴즈 */}
                                     <div className="mb-8">
                                         <h3 className="text-lg font-bold text-cyan-400 mb-4">🧠 개념 확인 퀴즈</h3>
                                         <div className="space-y-4">
@@ -840,7 +836,6 @@
                                                 <div key={idx} className={`p-4 rounded-xl border ${quizResult ? (quizResult.details[idx].correct ? 'bg-green-900/20 border-green-500/50' : 'bg-red-900/20 border-red-500/50') : 'bg-slate-800 border-slate-600'}`}>
                                                     <p className="text-white mb-3"><span className="font-bold text-cyan-500 mr-2">Q{idx+1}.</span>{q.text}</p>
                                                     
-                                                    {/* 선택 버튼 */}
                                                     {!quizResult && (
                                                         <div className="flex gap-2">
                                                             <button 
@@ -854,7 +849,6 @@
                                                         </div>
                                                     )}
 
-                                                    {/* 결과 피드백 */}
                                                     {quizResult && (
                                                         <div className="mt-2 text-sm">
                                                             {quizResult.details[idx].correct ? 
@@ -869,7 +863,6 @@
                                         </div>
                                     </div>
 
-                                    {/* 알게 된 점 */}
                                     <div className="mb-8">
                                         <h3 className="text-lg font-bold text-cyan-400 mb-2">💡 실험을 통해 알게 된 점</h3>
                                         <textarea 
@@ -880,10 +873,9 @@
                                         ></textarea>
                                     </div>
 
-                                    {/* 하단 버튼 */}
                                     <div className="flex gap-4">
                                         <button 
-                                            onClick={() => setView('sim')}
+                                            onClick={() => navigate('sim')}
                                             className="btn-active flex-1 bg-slate-700 hover:bg-slate-600 text-white font-bold py-4 rounded-xl transition-colors"
                                         >
                                             돌아가기
@@ -902,7 +894,7 @@
                                         ) : (
                                             <button 
                                                 onClick={() => {
-                                                    setStudentId(''); setStudentName(''); setLearning(''); setView('intro');
+                                                    setStudentId(''); setStudentName(''); setLearning(''); navigate('intro');
                                                 }}
                                                 className="btn-active flex-[2] bg-white text-slate-900 font-bold py-4 rounded-xl transition-colors"
                                             >
@@ -916,7 +908,7 @@
                         </div>
                     </main>
 
-                    {/* --- 전역 모달 UI (알림용) --- */}
+                    {/* --- 전역 모달 UI --- */}
                     {alertData && (
                         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
                             <div className="bg-slate-800 border border-slate-600 rounded-2xl p-6 w-full max-w-sm shadow-2xl transform scale-100 animate-[pulse_0.1s_ease-out]">
@@ -952,42 +944,21 @@
                                     <div className="bg-slate-800 p-4 rounded-xl border border-slate-700">
                                         <h4 className="font-bold text-white mb-2">1. 구글 스프레드시트 준비</h4>
                                         <ul className="list-decimal list-inside space-y-1">
-                                            <li>새 구글 스프레드시트를 만듭니다.</li>
-                                            <li>첫 번째 행(A1~H1)에 헤더를 작성하세요: <br/>
-                                                <span className="text-cyan-400">시간, 학번, 이름, 실험명, 설정, 결과, 퀴즈점수, 게임점수, 알게된점</span>
-                                            </li>
+                                            <li>새 구글 스프레드시트를 만듭니다. (내부 내용은 비워두셔도 자동 생성됩니다)</li>
                                         </ul>
                                     </div>
 
                                     <div className="bg-slate-800 p-4 rounded-xl border border-slate-700">
-                                        <h4 className="font-bold text-white mb-2">2. 앱스 스크립트 작성</h4>
-                                        <p className="mb-2">상단 메뉴 [확장 프로그램] > [Apps Script] 클릭 후 아래 코드를 모두 붙여넣으세요.</p>
+                                        <div className="flex justify-between items-end mb-2">
+                                            <h4 className="font-bold text-white">2. 앱스 스크립트 작성</h4>
+                                            <button onClick={copyCodeToClipboard} className="text-xs bg-slate-700 hover:bg-slate-600 px-3 py-1 rounded border border-slate-600 transition-colors">
+                                                📋 코드 복사하기
+                                            </button>
+                                        </div>
+                                        <p className="mb-2">상단 메뉴 [확장 프로그램] &gt; [Apps Script] 클릭 후, 기존 코드를 지우고 아래 코드를 붙여넣으세요.</p>
                                         <div className="relative">
                                             <pre className="bg-black p-4 rounded-lg overflow-x-auto text-xs font-mono text-green-400">
-{`function doPost(e) {
-  try {
-    var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
-    var data = JSON.parse(e.postData.contents);
-    
-    sheet.appendRow([
-      new Date(),
-      data.studentId,
-      data.studentName,
-      data.experiment,
-      data.setting,
-      data.resultData,
-      data.quizScore,
-      data.gameScore,
-      data.learningText
-    ]);
-    
-    return ContentService.createTextOutput(JSON.stringify({"result":"success"}))
-      .setMimeType(ContentService.MimeType.JSON);
-  } catch(error) {
-    return ContentService.createTextOutput(JSON.stringify({"result":"error", "error": error.toString()}))
-      .setMimeType(ContentService.MimeType.JSON);
-  }
-}`}
+                                                {DOPOST_CODE}
                                             </pre>
                                         </div>
                                     </div>
@@ -995,11 +966,11 @@
                                     <div className="bg-slate-800 p-4 rounded-xl border border-slate-700">
                                         <h4 className="font-bold text-white mb-2">3. 배포 및 URL 적용</h4>
                                         <ul className="list-decimal list-inside space-y-1">
-                                            <li>우측 상단 <b>[배포]</b> > <b>[새 배포]</b>를 클릭합니다.</li>
+                                            <li>우측 상단 <b>[배포]</b> &gt; <b>[새 배포]</b>를 클릭합니다.</li>
                                             <li>유형을 <b>[웹 앱]</b>으로 선택합니다.</li>
-                                            <li>액세스 권한을 <b>[모든 사용자]</b>로 설정하고 배포합니다.</li>
+                                            <li>액세스 권한을 <b className="text-red-400">[모든 사용자]</b>로 설정하고 배포합니다.</li>
                                             <li>생성된 <b>웹 앱 URL</b>을 복사합니다.</li>
-                                            <li>이 HTML 파일의 54번째 줄 <code className="bg-slate-900 px-1 text-cyan-400">const GOOGLE_SCRIPT_URL = "";</code> 의 따옴표 사이에 복사한 URL을 넣고 저장하면 완료됩니다!</li>
+                                            <li>이 HTML 파일 위쪽의 <code className="bg-slate-900 px-1 text-cyan-400">const GOOGLE_SCRIPT_URL = "";</code> 따옴표 사이에 URL을 붙여넣고 저장하세요.</li>
                                         </ul>
                                     </div>
                                     <p className="text-center text-xs text-slate-500 pt-4 border-t border-slate-700 mt-6">Created by Yang DH</p>
